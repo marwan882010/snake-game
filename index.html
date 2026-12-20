@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101510">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="snake.png" type="image/png">
+<title>Snake</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh;
+    background: #101510; color: #f4fff2; font-family: system-ui, Arial, sans-serif;
+    display: flex; justify-content: center; align-items: center;
+    padding: 16px; overflow-x: hidden;
+  }
+  button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+  .app { width: min(100%, 440px); text-align: center; }
+  h1 { color: #7dff76; letter-spacing: 4px; font-size: clamp(2.25rem, 10vw, 3rem); margin: 8px 0; }
+  .subtitle { color: #b4c1b2; margin: 0 0 24px; }
+  .primary, .secondary {
+    border-radius: 14px; padding: 14px 28px; font-weight: 800; min-height: 48px;
+  }
+  .primary { background: #7dff76; color: #101510; }
+  .secondary { background: #2a392a; color: #efffed; }
+  button:active { transform: scale(.97); }
+  #gameScreen { display: none; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin: 8px 0 12px; }
+  .scorebox { color:#7dff76; font-weight:800; font-size:1.15rem; text-align:left; }
+  .bestbox { color:#b4c1b2; font-size:.9rem; text-align:right; }
+  canvas {
+    display:block; width:100%; height:auto; aspect-ratio:1 / 1;
+    background:#182118; border:3px solid #354635; border-radius:12px;
+    touch-action:none; image-rendering: pixelated;
+  }
+  .controls {
+    display:grid; grid-template-columns:repeat(3, 68px); grid-template-rows:58px 58px;
+    gap:8px; justify-content:center; margin:18px auto 8px;
+  }
+  .controls button { background:#293629; color:#f4fff2; border-radius:14px; font-size:1.5rem; }
+  .up { grid-column:2; grid-row:1; }
+  .left { grid-column:1; grid-row:2; }
+  .down { grid-column:2; grid-row:2; }
+  .right { grid-column:3; grid-row:2; }
+  .actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+  #status { min-height:1.5em; color:#d1d9cf; margin:10px 0 0; }
+  #gameOver { display:none; margin-top:16px; }
+  #gameOver h2 { color:#ff8181; margin:8px; }
+  .hint { color:#aab5a9; font-size:.85rem; margin:16px 0 0; }
+</style>
+</head>
+<body>
+<main class="app">
+  <section id="homeScreen">
+    <h1>SNAKE</h1>
+    <p class="subtitle">Eat. Grow. Survive.</p>
+    <button class="primary" id="startButton">START</button>
+    <p class="hint">Use arrow keys, WASD, or the on-screen arrows.</p>
+  </section>
+
+  <section id="gameScreen" aria-label="Snake game">
+    <h1 style="font-size:2.2rem">SNAKE</h1>
+    <div class="topbar">
+      <div class="scorebox">Score: <span id="score">0</span></div>
+      <div class="bestbox">Best: <span id="bestScore">0</span></div>
+    </div>
+    <canvas id="gameCanvas" width="400" height="400" aria-label="Snake game board"></canvas>
+    <div class="controls" aria-label="Movement controls">
+      <button class="up" data-direction="up" aria-label="Move up">▲</button>
+      <button class="left" data-direction="left" aria-label="Move left">◀</button>
+      <button class="down" data-direction="down" aria-label="Move down">▼</button>
+      <button class="right" data-direction="right" aria-label="Move right">▶</button>
+    </div>
+    <div class="actions">
+      <button class="secondary" id="pauseButton">PAUSE</button>
+      <button class="secondary" id="homeButton">HOME</button>
+    </div>
+    <p id="status" aria-live="polite"></p>
+    <div id="gameOver">
+      <h2>GAME OVER</h2>
+      <p>Your score: <span id="finalScore">0</span></p>
+      <button class="primary" id="restartButton">PLAY AGAIN</button>
+    </div>
+    <p class="hint">Swipe on the board to steer, too.</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// 1) Find the HTML elements this JavaScript will control.
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const homeScreen = document.getElementById("homeScreen");
+const gameScreen = document.getElementById("gameScreen");
+const scoreLabel = document.getElementById("score");
+const bestLabel = document.getElementById("bestScore");
+const statusLabel = document.getElementById("status");
+const gameOverPanel = document.getElementById("gameOver");
+const finalScoreLabel = document.getElementById("finalScore");
+
+// 2) Board settings: 400 pixels / 20 pixels per tile = 20 tiles.
+const TILE_SIZE = 20;
+const TILE_COUNT = canvas.width / TILE_SIZE;
+
+// 3) Game state. These values change as the game runs.
+let snake = [];
+let food = { x: 5, y: 5 };
+let direction = "right";
+let queuedDirection = "right";
+let score = 0;
+let bestScore = Number(localStorage.getItem("snakeBestScore") || 0);
+let running = false;
+let paused = false;
+let timerId = null;
+let tickMs = 140;
+
+// 4) Show the stored best score when the page first opens.
+bestLabel.textContent = bestScore;
+
+// 5) Start or restart: reset the game values and begin the timer.
+function startGame() {
+  homeScreen.style.display = "none";
+  gameScreen.style.display = "block";
+  gameOverPanel.style.display = "none";
+
+  snake = [
+    { x: 10, y: 10 },
+    { x: 9, y: 10 },
+    { x: 8, y: 10 }
+  ];
+  direction = "right";
+  queuedDirection = "right";
+  score = 0;
+  tickMs = 140;
+  paused = false;
+  running = true;
+  scoreLabel.textContent = score;
+  statusLabel.textContent = "";
+  document.getElementById("pauseButton").textContent = "PAUSE";
+
+  placeFood();
+  draw();
+  startTimer();
+}
+
+// 6) Timer: one game update every tickMs milliseconds.
+function startTimer() {
+  clearInterval(timerId);
+  timerId = setInterval(gameStep, tickMs);
+}
+
+// 7) Place food randomly, but never on a snake segment.
+function placeFood() {
+  do {
+    food = {
+      x: Math.floor(Math.random() * TILE_COUNT),
+      y: Math.floor(Math.random() * TILE_COUNT)
+    };
+  } while (snake.some(segment => segment.x === food.x && segment.y === food.y));
+}
+
+// 8) Direction changes. A snake can't reverse into itself immediately.
+function setDirection(newDirection) {
+  if (!running || paused) return;
+
+  const opposites = {
+    up: "down",
+    down: "up",
+    left: "right",
+    right: "left"
+  };
+
+  if (newDirection === opposites[direction]) return;
+  queuedDirection = newDirection;
+}
+
+// 9) Main game step: move, check food, check collisions, redraw.
+function gameStep() {
+  if (!running || paused) return;
+
+  direction = queuedDirection;
+  const head = { ...snake[0] };
+
+  if (direction === "up") head.y--;
+  if (direction === "down") head.y++;
+  if (direction === "left") head.x--;
+  if (direction === "right") head.x++;
+
+  // Wall collision: end the game if the head leaves the board.
+  if (head.x < 0 || head.x >= TILE_COUNT || head.y < 0 || head.y >= TILE_COUNT) {
+    endGame();
+    return;
+  }
+
+  const eating = head.x === food.x && head.y === food.y;
+
+  // When not eating, the tail moves away this step, so allow the head
+  // to move into the current tail square. When eating, the tail stays.
+  const bodyToCheck = eating ? snake : snake.slice(0, -1);
+  if (bodyToCheck.some(segment => segment.x === head.x && segment.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head); // add the new head
+  if (eating) {
+    score += 1;
+    scoreLabel.textContent = score;
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem("snakeBestScore", String(bestScore));
+      bestLabel.textContent = bestScore;
+    }
+    placeFood();
+    // Gradually increase the speed, with a floor so it stays playable.
+    tickMs = Math.max(70, 140 - score * 2);
+    startTimer();
+  } else {
+    snake.pop(); // remove the tail to keep the same length
+  }
+
+  draw();
+}
+
+// 10) Drawing: clear the board and draw food and each snake tile.
+function draw() {
+  ctx.fillStyle = "#182118";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Food
+  ctx.fillStyle = "#ff6268";
+  ctx.beginPath();
+  ctx.arc(
+    food.x * TILE_SIZE + TILE_SIZE / 2,
+    food.y * TILE_SIZE + TILE_SIZE / 2,
+    TILE_SIZE * 0.38,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Snake segments
+  snake.forEach((segment, index) => {
+    ctx.fillStyle = index === 0 ? "#b2ffab" : "#7dff76";
+    ctx.fillRect(
+      segment.x * TILE_SIZE + 1,
+      segment.y * TILE_SIZE + 1,
+      TILE_SIZE - 2,
+      TILE_SIZE - 2
+    );
+  });
+}
+
+// 11) End the game and show the final score.
+function endGame() {
+  running = false;
+  clearInterval(timerId);
+  finalScoreLabel.textContent = score;
+  gameOverPanel.style.display = "block";
+  statusLabel.textContent = "Game ended. Try again!";
+}
+
+// 12) Pause / resume.
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  document.getElementById("pauseButton").textContent = paused ? "RESUME" : "PAUSE";
+  statusLabel.textContent = paused ? "Paused" : "";
+}
+
+// 13) Return to the start screen.
+function goHome() {
+  running = false;
+  paused = false;
+  clearInterval(timerId);
+  gameScreen.style.display = "none";
+  homeScreen.style.display = "block";
+}
+
+// 14) Buttons: connect the HTML controls to the game functions.
+document.getElementById("startButton").addEventListener("click", startGame);
+document.getElementById("restartButton").addEventListener("click", startGame);
+document.getElementById("pauseButton").addEventListener("click", togglePause);
+document.getElementById("homeButton").addEventListener("click", goHome);
+
+document.querySelectorAll("[data-direction]").forEach(button => {
+  button.addEventListener("click", () => setDirection(button.dataset.direction));
+});
+
+// 15) Keyboard controls (arrows and WASD).
+document.addEventListener("keydown", event => {
+  const keyMap = {
+    ArrowUp: "up", w: "up", W: "up",
+    ArrowDown: "down", s: "down", S: "down",
+    ArrowLeft: "left", a: "left", A: "left",
+    ArrowRight: "right", d: "right", D: "right"
+  };
+  const mapped = keyMap[event.key];
+  if (mapped) {
+    event.preventDefault();
+    setDirection(mapped);
+  }
+  if (event.key === " " && running) {
+    event.preventDefault();
+    togglePause();
+  }
+});
+
+// 16) Touch swipe controls: swipe on the canvas to change direction.
+let touchStartX = 0;
+let touchStartY = 0;
+canvas.addEventListener("touchstart", event => {
+  const touch = event.changedTouches[0];
+  touchStartX = touch.clientX;
+  touchStartY = touch.clientY;
+}, { passive: true });
+
+canvas.addEventListener("touchend", event => {
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - touchStartX;
+  const dy = touch.clientY - touchStartY;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    setDirection(dx > 0 ? "right" : "left");
+  } else {
+    setDirection(dy > 0 ? "down" : "up");
+  }
+}, { passive: true });
+// 17) Register the offline service worker (works on HTTPS or localhost).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js").catch(error => {
+      console.warn("Service worker registration failed:", error);
+    });
+  });
+}
+</script>
+</body>
+</html>

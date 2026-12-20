@@ -1,0 +1,19 @@
+{
+  "name": "Snake Game",
+  "short_name": "Snake",
+  "description": "A simple snake game",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101510",
+  "theme_color": "#101510",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./snake.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
